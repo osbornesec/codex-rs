@@ -1,0 +1,272 @@
+[2025-10-13T23:58:16.079301159+00:00] startup: base_url=https://chatgpt.com/backend-api path_style=wham
+[2025-10-13T23:58:16.088992145+00:00] auth: mode=ChatGPT account_id=e3a928fb-97fd-4993-9251-9aad7479ff1e
+[2025-10-13T23:58:16.089023290+00:00] auth: set ChatGPT-Account-Id header: e3a928fb-97fd-4993-9251-9aad7479ff1e
+[2025-10-13T23:58:16.094590940+00:00] startup: wham_force_internal=false ua=codex_cli_rs/0.46.0 (Ubuntu 24.4.0; x86_64) WindowsTerminal (codex_cloud_tasks_tui)
+[[2025-10-13T23:58:16.131897046+00:002025-10-13T23:58:16.131908668+00:00] ] env: parsed HTTP GitHub origin => osbornesec/codexenv: git origins: ["https://github.com/osbornesec/codex.git"]
+
+[2025-10-13T23:58:16.131957+00:00] env: parsed HTTP GitHub origin => osbornesec/codex
+[2025-10-13T23:58:16.131960346+00:00] env: GET https://chatgpt.com/backend-api/wham/environments/by-repo/github/osbornesec/codex
+[2025-10-13T23:58:16.274964512+00:00] http.list_tasks: env=<all> items=0
+[2025-10-13T23:58:16.275066748+00:00] refresh.apply: env=<all> count=0
+[2025-10-13T23:58:17.095251612+00:00] env: status=200 OK content-type=application/json
+[2025-10-13T23:58:17.100588315+00:00] env: status=200 OK content-type=application/json
+[2025-10-13T23:58:17.100618162+00:00] env: by-repo returned 0 env(s) for osbornesec/codex
+[2025-10-13T23:58:17.100622490+00:00] env: GET https://chatgpt.com/backend-api/wham/environments
+[2025-10-13T23:58:17.350227753+00:00] env: status=200 OK content-type=application/json
+[2025-10-13T23:58:17.350431270+00:00] env: /environments JSON (pretty):
+[
+  {
+    "id": "68e6e814d67c8191abf149ce7bfba9e2",
+    "machine_id": "wham-public/wham-universal",
+    "label": "osbornesec/CP",
+    "is_pinned": false,
+    "description": "",
+    "workspace_dir": "/workspace",
+    "agent_network_access": {
+      "mode": "on",
+      "preset_allowlist": "all",
+      "allowlist_domains": "",
+      "safe_methods_only": null
+    },
+    "repos": [
+      "github-1072558427"
+    ],
+    "setup": "#!/usr/bin/env bash\n\nset -euo pipefail\n\nINFO_PREFIX=\"[setup]\"\nWARN_PREFIX=\"[setup][warn]\"\nERROR_PREFIX=\"[setup][error]\"\n\nREPO_ROOT=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")/..\" && pwd)\"\nexport REPO_ROOT\n\nlog() {\n  printf \"%s %s\\n\" \"$INFO_PREFIX\" \"$*\"\n}\n\nwarn() {\n  printf \"%s %s\\n\" \"$WARN_PREFIX\" \"$*\" >&2\n}\n\nerr() {\n  printf \"%s %s\\n\" \"$ERROR_PREFIX\" \"$*\" >&2\n  exit 1\n}\n\nusage() {\n  cat <<'EOF'\nEnvironment bootstrap for the CPInfo parser project.\n\nThe script performs the following tasks:\n  • Detects an available package manager (Homebrew, apt, dnf, or pacman)\n  • Installs core CLI dependencies used by the project (jq, ripgrep, fd, yq, gh)\n  • Installs and configures the stable Rust toolchain with clippy and rustfmt\n  • Ensures ast-grep is installed and aliased for shell usage\n\nUsage:\n  scripts/setup_env.sh [--help] [--skip-rust] [--skip-cli]\n\nOptions:\n  --help       Show this help message and exit\n  --skip-rust  Skip Rust toolchain installation (assumes rustup is available)\n  --skip-cli   Skip installation of the auxiliary CLI tooling\nEOF\n}\n\nif [[ \"${1:-}\" == \"--help\" ]]; then\n  usage\n  exit 0\nfi\n\nSKIP_RUST=0\nSKIP_CLI=0\n\nfor arg in \"$@\"; do\n  case \"$arg\" in\n    --skip-rust) SKIP_RUST=1 ;;\n    --skip-cli) SKIP_CLI=1 ;;\n    *)\n      err \"Unknown argument: $arg (run with --help for usage)\"\n      ;;\n  esac\ndone\n\nrun_as_root() {\n  if command -v sudo >/dev/null 2>&1 && [[ ${EUID:-$(id -u)} -ne 0 ]]; then\n    sudo \"$@\"\n  else\n    \"$@\"\n  fi\n}\n\ndetect_package_manager() {\n  if command -v brew >/dev/null 2>&1; then\n    echo \"brew\"\n  elif command -v apt-get >/dev/null 2>&1; then\n    echo \"apt\"\n  elif command -v dnf >/dev/null 2>&1; then\n    echo \"dnf\"\n  elif command -v pacman >/dev/null 2>&1; then\n    echo \"pacman\"\n  else\n    echo \"\"\n  fi\n}\n\nPKG_MANAGER=\"$(detect_package_manager)\"\nAPT_UPDATED=0\n\ninstall_pkg() {\n  local pkg=\"$1\"\n  if [[ -z \"$PKG_MANAGER\" ]]; then\n    err \"No supported package manager detected. Install $pkg manually and re-run.\"\n  fi\n\n  case \"$PKG_MANAGER\" in\n    brew)\n      if ! brew install \"$pkg\"; then\n        warn \"brew failed to install $pkg. Install it manually and rerun this script.\"\n      fi\n      ;;\n    apt)\n      if [[ $APT_UPDATED -eq 0 ]]; then\n        run_as_root apt-get update\n        APT_UPDATED=1\n      fi\n      if ! run_as_root apt-get install -y \"$pkg\"; then\n        warn \"apt-get failed to install $pkg. Install it manually and rerun this script.\"\n      fi\n      ;;\n    dnf)\n      if ! run_as_root dnf install -y \"$pkg\"; then\n        warn \"dnf failed to install $pkg. Install it manually and rerun this script.\"\n      fi\n      ;;\n    pacman)\n      if ! run_as_root pacman -S --needed --noconfirm \"$pkg\"; then\n        warn \"pacman failed to install $pkg. Install it manually and rerun this script.\"\n      fi\n      ;;\n    *)\n      err \"Unsupported package manager: $PKG_MANAGER\"\n      ;;\n  esac\n}\n\nensure_path_dir() {\n  local dir=\"$1\"\n  if [[ \":$PATH:\" != *\":$dir:\"* ]]; then\n    export PATH=\"$dir:$PATH\"\n  fi\n}\n\nensure_rust() {\n  if [[ $SKIP_RUST -eq 1 ]]; then\n    log \"Skipping Rust toolchain installation (--skip-rust provided)\"\n    return\n  fi\n\n  if ! command -v rustup >/dev/null 2>&1; then\n    log \"Installing rustup (Rust toolchain manager)\"\n    if command -v curl >/dev/null 2>&1; then\n      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y\n    else\n      install_pkg curl\n      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y\n    fi\n  else\n    log \"rustup already installed\"\n  fi\n\n  if [[ -f \"$HOME/.cargo/env\" ]]; then\n    # shellcheck disable=SC1090\n    source \"$HOME/.cargo/env\"\n  fi\n\n  ensure_path_dir \"$HOME/.cargo/bin\"\n\n  log \"Ensuring stable Rust toolchain with clippy and rustfmt\"\n  rustup toolchain install stable >/dev/null 2>&1 || true\n  rustup default stable\n  rustup component add rustfmt clippy\n}\n\nensure_cli_tooling() {\n  if [[ $SKIP_CLI -eq 1 ]]; then\n    log \"Skipping CLI tooling installation (--skip-cli provided)\"\n    return\n  fi\n\n  ensure_path_dir \"$HOME/.local/bin\"\n\n  if ! command -v jq >/dev/null 2>&1; then\n    log \"Installing jq\"\n    install_pkg jq\n  else\n    log \"jq already available\"\n  fi\n\n  if ! command -v rg >/dev/null 2>&1; then\n    log \"Installing ripgrep\"\n    install_pkg ripgrep\n  else\n    log \"ripgrep already available\"\n  fi\n\n  if ! command -v fd >/dev/null 2>&1; then\n    if command -v fdfind >/dev/null 2>&1; then\n      ln -sf \"$(command -v fdfind)\" \"$HOME/.local/bin/fd\"\n      log \"Linked fdfind to fd in $HOME/.local/bin\"\n    else\n      log \"Installing fd\"\n      if [[ \"$PKG_MANAGER\" == \"apt\" ]]; then\n        install_pkg fd-find\n        if command -v fdfind >/dev/null 2>&1; then\n          ln -sf \"$(command -v fdfind)\" \"$HOME/.local/bin/fd\"\n          log \"Linked fdfind to fd in $HOME/.local/bin\"\n        fi\n      else\n        install_pkg fd\n      fi\n    fi\n  else\n    log \"fd already available\"\n  fi\n\n  if ! command -v yq >/dev/null 2>&1; then\n    log \"Installing yq\"\n    if [[ \"$PKG_MANAGER\" == \"brew\" ]]; then\n      install_pkg yq\n    elif [[ \"$PKG_MANAGER\" == \"apt\" ]]; then\n      install_pkg yq\n      if ! command -v yq >/dev/null 2>&1; then\n        warn \"apt repository does not provide yq. Installing via pip.\"\n        if ! command -v pip3 >/dev/null 2>&1; then\n          install_pkg python3-pip\n        fi\n        pip3 install --user yq\n      fi\n    else\n      install_pkg yq\n    fi\n  else\n    log \"yq already available\"\n  fi\n\n  if ! command -v gh >/dev/null 2>&1; then\n    log \"Installing GitHub CLI (gh)\"\n    install_pkg gh\n  else\n    log \"GitHub CLI already available\"\n  fi\n\n  ensure_path_dir \"$HOME/.cargo/bin\"\n\n  if ! command -v ast-grep >/dev/null 2>&1 && ! command -v sg >/dev/null 2>&1; then\n    log \"Installing ast-grep via cargo\"\n    cargo install --locked ast-grep || warn \"cargo install ast-grep failed; install manually from https://github.com/ast-grep/ast-grep\"\n  fi\n\n  if command -v sg >/dev/null 2>&1 && ! command -v ast-grep >/dev/null 2>&1; then\n    ln -sf \"$(command -v sg)\" \"$HOME/.local/bin/ast-grep\"\n    log \"Linked sg to ast-grep in $HOME/.local/bin\"\n  elif command -v ast-grep >/dev/null 2>&1; then\n    log \"ast-grep already available\"\n  fi\n}\n\nmain() {\n  log \"Repo root resolved to $REPO_ROOT\"\n\n  ensure_rust\n  ensure_cli_tooling\n\n  cat <<'EOF'\n\n[setup] Environment setup completed.\n[setup] Ensure that $HOME/.cargo/bin and $HOME/.local/bin are on your PATH for new shell sessions.\nEOF\n}\n\nmain \"$@\"\n",
+    "maintenance_setup": "",
+    "repo_map": {
+      "github-1072558427": {
+        "id": "1072558427",
+        "name": "CP",
+        "owner": {
+          "login": "osbornesec",
+          "id": 142600376,
+          "type": "User",
+          "avatar_url": "https://avatars.githubusercontent.com/u/142600376?v=4",
+          "url": "https://api.github.com/users/osbornesec"
+        },
+        "repository_full_name": "osbornesec/CP",
+        "clone_url": "https://github.com/osbornesec/CP.git",
+        "default_branch": "main",
+        "git_commits_url": "https://api.github.com/repos/osbornesec/CP/git/commits{/sha}",
+        "git_refs_url": "https://api.github.com/repos/osbornesec/CP/git/refs{/sha}",
+        "git_url": "git://github.com/osbornesec/CP.git",
+        "visibility": "public",
+        "allow_auto_merge": false,
+        "allow_merge_commit": true,
+        "allow_rebase_merge": true,
+        "allow_squash_merge": true,
+        "allow_update_branch": false,
+        "language": null,
+        "size": 0,
+        "master_branch": null,
+        "permissions": {
+          "admin": true,
+          "push": true,
+          "pull": true
+        }
+      }
+    },
+    "env_vars": {
+      "CODEX_ENV_PYTHON_VERSION": "3.12",
+      "CODEX_ENV_NODE_VERSION": "20",
+      "CODEX_ENV_RUBY_VERSION": "3.4.4",
+      "CODEX_ENV_RUST_VERSION": "1.89.0",
+      "CODEX_ENV_GO_VERSION": "1.24.3",
+      "CODEX_ENV_BUN_VERSION": "1.2.14",
+      "CODEX_ENV_PHP_VERSION": "8.4",
+      "CODEX_ENV_JAVA_VERSION": "21",
+      "CODEX_ENV_SWIFT_VERSION": "6.1"
+    },
+    "secrets": {},
+    "task_count": 1,
+    "creator_id": "user-cIUsXJsM1jX6deSo0XtZ4yYd",
+    "share_settings": "workspace",
+    "share_targets": [],
+    "permissions": {
+      "can_write": true,
+      "can_delete": true
+    },
+    "created_at": 1759963156.838541,
+    "auto_setup_settings": {
+      "use_auto_setup": false
+    },
+    "cache_settings": {
+      "post_setup_cache_enabled": true,
+      "cache_invalidation_key": ""
+    },
+    "etag": "\"0c001846-0000-0200-0000-68e922690000\""
+  },
+  {
+    "id": "68e06b81d8e88191b4b288fb2e5bf575",
+    "machine_id": "wham-public/wham-universal",
+    "label": "osbornesec/spower",
+    "is_pinned": false,
+    "description": "",
+    "workspace_dir": "/workspace",
+    "agent_network_access": {
+      "mode": "on",
+      "preset_allowlist": "all",
+      "allowlist_domains": "",
+      "safe_methods_only": null
+    },
+    "repos": [
+      "github-1067464255"
+    ],
+    "setup": "",
+    "maintenance_setup": "",
+    "repo_map": {
+      "github-1067464255": {
+        "id": "1067464255",
+        "name": "spower",
+        "owner": {
+          "login": "osbornesec",
+          "id": 142600376,
+          "type": "User",
+          "avatar_url": "https://avatars.githubusercontent.com/u/142600376?v=4",
+          "url": "https://api.github.com/users/osbornesec"
+        },
+        "repository_full_name": "osbornesec/spower",
+        "clone_url": "https://github.com/osbornesec/spower.git",
+        "default_branch": "master",
+        "git_commits_url": "https://api.github.com/repos/osbornesec/spower/git/commits{/sha}",
+        "git_refs_url": "https://api.github.com/repos/osbornesec/spower/git/refs{/sha}",
+        "git_url": "git://github.com/osbornesec/spower.git",
+        "visibility": "public",
+        "allow_auto_merge": false,
+        "allow_merge_commit": true,
+        "allow_rebase_merge": true,
+        "allow_squash_merge": true,
+        "allow_update_branch": false,
+        "language": null,
+        "size": 338,
+        "master_branch": null,
+        "permissions": {
+          "admin": true,
+          "push": true,
+          "pull": true
+        }
+      }
+    },
+    "env_vars": {
+      "CODEX_ENV_PYTHON_VERSION": "3.12",
+      "CODEX_ENV_NODE_VERSION": "22",
+      "CODEX_ENV_RUBY_VERSION": "3.4.4",
+      "CODEX_ENV_RUST_VERSION": "1.89.0",
+      "CODEX_ENV_GO_VERSION": "1.24.3",
+      "CODEX_ENV_BUN_VERSION": "1.2.14",
+      "CODEX_ENV_PHP_VERSION": "8.4",
+      "CODEX_ENV_JAVA_VERSION": "21",
+      "CODEX_ENV_SWIFT_VERSION": "6.1"
+    },
+    "secrets": {},
+    "task_count": 2,
+    "creator_id": "user-cIUsXJsM1jX6deSo0XtZ4yYd",
+    "share_settings": "workspace",
+    "share_targets": [],
+    "permissions": {
+      "can_write": true,
+      "can_delete": true
+    },
+    "created_at": 1759538049.847743,
+    "auto_setup_settings": {
+      "use_auto_setup": true
+    },
+    "cache_settings": {
+      "post_setup_cache_enabled": true,
+      "cache_invalidation_key": ""
+    },
+    "etag": "\"15022538-0000-0200-0000-68e06be60000\""
+  },
+  {
+    "id": "68d9c8fce1b48191acf7bc484a5f1066",
+    "machine_id": "wham-public/wham-universal",
+    "label": "osbornesec/ZoomScribe",
+    "is_pinned": false,
+    "description": "",
+    "workspace_dir": "/workspace",
+    "agent_network_access": {
+      "mode": "on",
+      "preset_allowlist": "all",
+      "allowlist_domains": "",
+      "safe_methods_only": null
+    },
+    "repos": [
+      "github-1065952909"
+    ],
+    "setup": "",
+    "maintenance_setup": "",
+    "repo_map": {
+      "github-1065952909": {
+        "id": "1065952909",
+        "name": "ZoomScribe",
+        "owner": {
+          "login": "osbornesec",
+          "id": 142600376,
+          "type": "User",
+          "avatar_url": "https://avatars.githubusercontent.com/u/142600376?v=4",
+          "url": "https://api.github.com/users/osbornesec"
+        },
+        "repository_full_name": "osbornesec/ZoomScribe",
+        "clone_url": "https://github.com/osbornesec/ZoomScribe.git",
+        "default_branch": "master",
+        "git_commits_url": "https://api.github.com/repos/osbornesec/ZoomScribe/git/commits{/sha}",
+        "git_refs_url": "https://api.github.com/repos/osbornesec/ZoomScribe/git/refs{/sha}",
+        "git_url": "git://github.com/osbornesec/ZoomScribe.git",
+        "visibility": "private",
+        "allow_auto_merge": false,
+        "allow_merge_commit": true,
+        "allow_rebase_merge": true,
+        "allow_squash_merge": true,
+        "allow_update_branch": false,
+        "language": null,
+        "size": 43,
+        "master_branch": null,
+        "permissions": {
+          "admin": true,
+          "push": true,
+          "pull": true
+        }
+      }
+    },
+    "env_vars": {
+      "CODEX_ENV_PYTHON_VERSION": "3.13",
+      "CODEX_ENV_NODE_VERSION": "20",
+      "CODEX_ENV_RUBY_VERSION": "3.4.4",
+      "CODEX_ENV_RUST_VERSION": "1.89.0",
+      "CODEX_ENV_GO_VERSION": "1.24.3",
+      "CODEX_ENV_BUN_VERSION": "1.2.14",
+      "CODEX_ENV_PHP_VERSION": "8.4",
+      "CODEX_ENV_JAVA_VERSION": "21",
+      "CODEX_ENV_SWIFT_VERSION": "6.1",
+      "ZOOM_ACCOUNT_ID": "AKzHVyt0STu0lv24Hw4Oyg",
+      "ZOOM_CLIENT_ID": "StHUdDt6Sgiw2x67ca8SIw",
+      "ZOOM_CLIENT_SECRET": "kWcXDppBaBt6512os3hMwR6iVNB0O885"
+    },
+    "secrets": {},
+    "task_count": 18,
+    "creator_id": "user-cIUsXJsM1jX6deSo0XtZ4yYd",
+    "share_settings": "workspace",
+    "share_targets": [],
+    "permissions": {
+      "can_write": true,
+      "can_delete": true
+    },
+    "created_at": 1759103228.882271,
+    "auto_setup_settings": {
+      "use_auto_setup": true
+    },
+    "cache_settings": {
+      "post_setup_cache_enabled": true,
+      "cache_invalidation_key": ""
+    },
+    "etag": "\"fe00ea60-0000-0200-0000-68e058880000\""
+  }
+]
+[2025-10-13T23:58:17.350497627+00:00] env: selecting by task_count/first: 68d9c8fce1b48191acf7bc484a5f1066
+[2025-10-13T23:58:17.350575482+00:00] env.select: autodetected id=68d9c8fce1b48191acf7bc484a5f1066 label=osbornesec/ZoomScribe
+[2025-10-13T23:58:17.365721098+00:00] env: parsed HTTP GitHub origin => osbornesec/codex
+[2025-10-13T23:58:17.437054959+00:00] env: status=200 OK content-type=application/json
+[2025-10-13T23:58:17.463939364+00:00] http.list_tasks: env=68d9c8fce1b48191acf7bc484a5f1066 items=0
+[2025-10-13T23:58:17.464013413+00:00] refresh.apply: env=68d9c8fce1b48191acf7bc484a5f1066 count=0
+[2025-10-13T23:58:18.147084060+00:00] env: status=200 OK content-type=application/json
+[2025-10-13T23:58:18.412232928+00:00] env: status=200 OK content-type=application/json
