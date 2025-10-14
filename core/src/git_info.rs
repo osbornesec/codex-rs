@@ -665,10 +665,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_recent_commits_zero_limit_returns_empty() {
-        skip_if_sandbox!();
         let temp_dir = TempDir::new().expect("Failed to create temp dir");
-        let repo_path = create_test_git_repo(&temp_dir).await;
-        let entries = recent_commits(&repo_path, 0).await;
+        // The function should return early for a zero limit, even outside a git repo.
+        let entries = recent_commits(temp_dir.path(), 0).await;
         assert!(entries.is_empty(), "expected no commits when limit is zero");
     }
 
