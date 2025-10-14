@@ -118,10 +118,29 @@ pub struct CommitLogEntry {
     pub subject: String,
 }
 
-/// Return the last `limit` commits reachable from HEAD for the current branch.
-/// Each entry contains the SHA, commit timestamp (seconds), and subject line.
-/// Returns an empty vector if not in a git repo or on error/timeout.
+/// Retrieve the most recent commits reachable from HEAD on the current branch.
+///
+/// Returns an empty vector if `limit` is 0, the working directory is not a Git repository,
+/// or a Git command errors/timeouts.
+///
+/// # Returns
+///
+/// A `Vec<CommitLogEntry>` containing up to `limit` entries (newest first). Each entry includes
+/// the commit SHA, commit time (Unix seconds), and subject line.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run() {
+/// let commits = crate::recent_commits(std::path::Path::new("."), 5).await;
+/// assert!(commits.len() <= 5);
+/// # }
+/// ```
 pub async fn recent_commits(cwd: &Path, limit: usize) -> Vec<CommitLogEntry> {
+    if limit == 0 {
+        return Vec::new();
+    }
+
     // Ensure we're in a git repo first to avoid noisy errors.
     let Some(out) = run_git_command_with_timeout(&["rev-parse", "--git-dir"], cwd).await else {
         return Vec::new();
@@ -131,7 +150,7 @@ pub async fn recent_commits(cwd: &Path, limit: usize) -> Vec<CommitLogEntry> {
     }
 
     let fmt = "%H%x1f%ct%x1f%s"; // <sha> <US> <commit_time> <US> <subject>
-    let n = limit.max(1).to_string();
+    let n = limit.to_string();
     let Some(log_out) =
         run_git_command_with_timeout(&["log", "-n", &n, &format!("--pretty=format:{fmt}")], cwd)
             .await
@@ -657,6 +676,14 @@ mod tests {
         let temp_dir = TempDir::new().expect("Failed to create temp dir");
         let entries = recent_commits(temp_dir.path(), 10).await;
         assert!(entries.is_empty(), "expected no commits outside a git repo");
+    }
+
+    #[tokio::test]
+    async fn test_recent_commits_zero_limit_returns_empty() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        // The function should return early for a zero limit, even outside a git repo.
+        let entries = recent_commits(temp_dir.path(), 0).await;
+        assert!(entries.is_empty(), "expected no commits when limit is zero");
     }
 
     #[tokio::test]
