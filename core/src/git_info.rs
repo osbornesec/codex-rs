@@ -120,8 +120,8 @@ pub struct CommitLogEntry {
 
 /// Retrieve the most recent commits reachable from HEAD on the current branch.
 ///
-/// If `limit` is 0, returns an empty vector without invoking Git. If the working directory is
-/// not a Git repository or a Git command errors/timeouts, returns an empty vector.
+/// Returns an empty vector if `limit` is 0, the working directory is not a Git repository,
+/// or a Git command errors/timeouts.
 ///
 /// # Returns
 ///
