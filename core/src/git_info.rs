@@ -118,9 +118,24 @@ pub struct CommitLogEntry {
     pub subject: String,
 }
 
-/// Return the last `limit` commits reachable from HEAD for the current branch.
-/// Each entry contains the SHA, commit timestamp (seconds), and subject line.
-/// Returns an empty vector if not in a git repo or on error/timeout.
+/// Retrieve the most recent commits reachable from HEAD on the current branch.
+///
+/// If `limit` is 0, returns an empty vector without invoking Git. If the working directory is
+/// not a Git repository or a Git command errors/timeouts, returns an empty vector.
+///
+/// # Returns
+///
+/// A `Vec<CommitLogEntry>` containing up to `limit` entries (newest first). Each entry includes
+/// the commit SHA, commit time (Unix seconds), and subject line.
+///
+/// # Examples
+///
+/// ```no_run
+/// # async fn run() {
+/// let commits = crate::recent_commits(std::path::Path::new("."), 5).await;
+/// assert!(commits.len() <= 5);
+/// # }
+/// ```
 pub async fn recent_commits(cwd: &Path, limit: usize) -> Vec<CommitLogEntry> {
     if limit == 0 {
         return Vec::new();
